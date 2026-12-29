@@ -4,9 +4,9 @@ on:
   # Shopify Flow calls this when a new Metal Rate entry is saved
   repository_dispatch:
     types: [metal-rate-changed]
-  # Safety net: every hour, fix any price that does not match today's rate
+  # Every 5 minutes: if a new rate was saved (or any price is wrong), update prices
   schedule:
-    - cron: "17 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -17,6 +17,9 @@ on:
 concurrency:
   group: price-sync
   cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
   sync:
@@ -45,3 +48,17 @@ jobs:
             echo "Attempt $i failed, retrying in 30s..."; sleep 30
           done
           exit 1
+      # GitHub turns off scheduled runs in public repos after 60 days without commits.
+      # Commit a tiny date file once every 30 days so the 5-minute check never stops.
+      - name: Keep schedule alive
+        if: always()
+        run: |
+          last=$(git log -1 --format=%ct)
+          now=$(date +%s)
+          if [ $(( (now - last) / 86400 )) -ge 30 ]; then
+            date -u +%F > keepalive.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add keepalive.txt
+            git commit -m "keepalive" && git push
+          fi
