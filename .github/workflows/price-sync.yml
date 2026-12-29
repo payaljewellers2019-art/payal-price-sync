@@ -1,10 +1,10 @@
 name: Price Sync
 
 on:
-  # Shopify Flow calls this when a new Metal Rate entry is saved
+  # cron-job.org calls this every 2 minutes (GitHub's own schedule below is only a slow backup)
   repository_dispatch:
     types: [metal-rate-changed]
-  # Every 5 minutes: if a new rate was saved (or any price is wrong), update prices
+  # Backup: GitHub runs this when it can (often every 30-60 min); always a full check
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -40,6 +40,10 @@ jobs:
         run: |
           FORCE=""
           if [ "${{ inputs.force }}" = "true" ]; then FORCE="--force"; fi
+          # The 2-minute ping (repository_dispatch) only checks the rate, except at :00-:01 and :30-:31
+          # when it checks every product (catches weight / making-charge edits).
+          MIN=$((10#$(date -u +%M)))
+          if [ "${{ github.event_name }}" = "repository_dispatch" ] && [ $((MIN % 30)) -ge 2 ]; then FORCE="$FORCE --quick"; fi
           for i in 1 2 3; do
             node price-sync.mjs $FORCE && exit 0
             code=$?

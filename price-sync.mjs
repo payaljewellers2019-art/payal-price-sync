@@ -13,6 +13,7 @@ const DIR = dirname(fileURLToPath(import.meta.url));
 const args = new Set(process.argv.slice(2));
 const DRY = args.has('--dry-run');
 const FORCE = args.has('--force');
+const QUICK = args.has('--quick');
 
 // ---------- config ----------
 const env = {};
@@ -184,6 +185,14 @@ async function main() {
   TOKEN = await getToken();
   const { cur, prev } = await getRates();
   log(`Rate entry ${cur.at}: 22K ${cur.g22 * 10}, 18K ${cur.g18 * 10}, Silver ${cur.silver * 10}, 92.5 ${cur.s925 * 10} (per 10 g)`);
+
+  // --quick: only a cheap rate check. Do the full product check only if the rate entry
+  // was saved in the last 20 minutes (the workflow runs a full check every 30 minutes anyway).
+  if (QUICK) {
+    const ageMin = (Date.now() - Date.parse(cur.at)) / 60000;
+    if (ageMin > 20) { log(`Quick check: rate unchanged for ${Math.round(ageMin)} min. Nothing to do.`); return; }
+    log(`Quick check: new rate saved ${Math.round(ageMin)} min ago. Checking all products...`);
+  }
 
   const products = await fetchProducts();
   log(`Fetched ${products.length} products, ${products.reduce((n, p) => n + p.variants.length, 0)} variants`);
