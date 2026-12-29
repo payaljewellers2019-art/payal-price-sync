@@ -29,6 +29,7 @@ const SHOP = cfg('SHOP', 'payaljewellers-store');
 const API = cfg('API_VERSION', '2026-10');
 const MAX_RATE_CHANGE = Number(cfg('MAX_RATE_CHANGE_PCT', '10'));
 const DEFAULT_MK_GOLD = 12, DEFAULT_MK_SILVER = 20, GST = 1.03;
+const MAX_GRAMS = 2000; // heavier than 2 kg = weight typo, skip the variant
 
 const t0 = Date.now();
 const secs = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
@@ -147,6 +148,8 @@ function priceFor(p, v, R) {
   else if (v.title.includes('Sterling')) rate = R.s925;
   else if (p.mf.silver === 'true') rate = R.silver;
   if (!(rate > 0) || !(w > 0)) return { skip: `no ${!(w > 0) ? 'weight' : 'rate/purity'}` };
+  // Safety: a jewellery piece over 2 kg is a typo (e.g. 8215 kg instead of 8.215 g). Do not price it.
+  if (w > MAX_GRAMS) return { skip: `weight looks wrong (${w} g) – fix the variant weight` };
   const mkPct = (p.mf.making_charge !== undefined && p.mf.making_charge !== '' ? Number(p.mf.making_charge) : dm) / 100;
   const dsc = Number(p.mf.discount_on_making || 0) / 100;
   const metal = w * rate, making = metal * mkPct;
