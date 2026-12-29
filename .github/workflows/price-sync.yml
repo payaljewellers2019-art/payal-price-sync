@@ -1,0 +1,47 @@
+name: Price Sync
+
+on:
+  # Shopify Flow calls this when a new Metal Rate entry is saved
+  repository_dispatch:
+    types: [metal-rate-changed]
+  # Safety net: every hour, fix any price that does not match today's rate
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Skip the 10% rate-change guard (only if the new rate is really correct)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: price-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SHOP: ${{ secrets.SHOP }}
+      CLIENT_ID: ${{ secrets.CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+      API_VERSION: "2026-10"
+      MAX_RATE_CHANGE_PCT: "10"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Update prices (retry up to 3 times)
+        run: |
+          FORCE=""
+          if [ "${{ inputs.force }}" = "true" ]; then FORCE="--force"; fi
+          for i in 1 2 3; do
+            node price-sync.mjs $FORCE && exit 0
+            code=$?
+            # exit 3 = rate guard stopped it on purpose: do not retry
+            if [ $code -eq 3 ]; then exit 3; fi
+            echo "Attempt $i failed, retrying in 30s..."; sleep 30
+          done
+          exit 1
