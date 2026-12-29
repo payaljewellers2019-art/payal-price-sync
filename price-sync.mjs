@@ -193,8 +193,14 @@ async function main() {
   // was saved in the last 20 minutes (the workflow runs a full check every 30 minutes anyway).
   if (QUICK) {
     const ageMin = (Date.now() - Date.parse(cur.at)) / 60000;
-    if (ageMin > 20) { log(`Quick check: rate unchanged for ${Math.round(ageMin)} min. Nothing to do.`); return; }
-    log(`Quick check: new rate saved ${Math.round(ageMin)} min ago. Checking all products...`);
+    if (ageMin > 20) {
+      // Also react fast to product edits (weight / making / new variant) saved in the last 6 minutes.
+      const since = new Date(Date.now() - 6 * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
+      const d = await gql(`{ products(first: 1, query: "updated_at:>'${since}'") { nodes { title } } }`);
+      const edited = d.products?.nodes?.[0];
+      if (!edited) { log(`Quick check: rate unchanged for ${Math.round(ageMin)} min, no product edits. Nothing to do.`); return; }
+      log(`Quick check: product edited recently ("${edited.title}"). Checking all products...`);
+    } else log(`Quick check: new rate saved ${Math.round(ageMin)} min ago. Checking all products...`);
   }
 
   const products = await fetchProducts();
