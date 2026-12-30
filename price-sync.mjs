@@ -30,6 +30,7 @@ const API = cfg('API_VERSION', '2026-10');
 const MAX_RATE_CHANGE = Number(cfg('MAX_RATE_CHANGE_PCT', '10'));
 const DEFAULT_MK_GOLD = 12, DEFAULT_MK_SILVER = 20, GST = 1.03;
 const MAX_GRAMS = 2000; // heavier than 2 kg = weight typo, skip the variant
+const HALLMARK = 90; // BIS hallmark charge in ₹, added to every 22K / 18K gold variant (after GST). Theme pj-product.liquid uses the same 90.
 
 const t0 = Date.now();
 const secs = () => ((Date.now() - t0) / 1000).toFixed(1) + 's';
@@ -126,6 +127,7 @@ async function fetchProducts() {
       id title
       metafields(namespace: "custom") { edges { node { key value } } }
       variants { edges { node { id title price compareAtPrice
+        metafield(namespace: "custom", key: "net_weight") { value }
         inventoryItem { measurement { weight { unit value } } } } } } } } } }`);
   const rows = await readJsonl(op.url);
   const byId = new Map();
@@ -137,14 +139,18 @@ async function fetchProducts() {
   return [...byId.values()];
 }
 
-// ---------- price formula (same as Flow + theme) ----------
+// ---------- price formula (same as theme) ----------
+// price = round((metal + making x (1 - discount) + stone + moti + rhodium) x 1.03) + hallmark (gold only)
+// metal = NET weight (variant field 'Net weight', else shipping weight) x rate
 const GRAMS = { GRAMS: 1, KILOGRAMS: 1000, OUNCES: 28.3495, POUNDS: 453.592 };
 function priceFor(p, v, R) {
   if (p.mf['1_gram_gold'] === 'true') return { skip: '1 Gram Gold (fixed price)' };
-  const w = (v.inventoryItem?.measurement?.weight?.value || 0) * (GRAMS[v.inventoryItem?.measurement?.weight?.unit] || 1);
-  let rate = 0, dm = DEFAULT_MK_SILVER;
-  if (v.title.includes('18K')) { rate = R.g18; dm = DEFAULT_MK_GOLD; }
-  else if (v.title.includes('22K')) { rate = R.g22; dm = DEFAULT_MK_GOLD; }
+  const gross = (v.inventoryItem?.measurement?.weight?.value || 0) * (GRAMS[v.inventoryItem?.measurement?.weight?.unit] || 1);
+  const net = Number(v.metafield?.value || 0);
+  const w = net > 0 ? net : gross;
+  let rate = 0, dm = DEFAULT_MK_SILVER, hm = 0;
+  if (v.title.includes('18K')) { rate = R.g18; dm = DEFAULT_MK_GOLD; hm = HALLMARK; }
+  else if (v.title.includes('22K')) { rate = R.g22; dm = DEFAULT_MK_GOLD; hm = HALLMARK; }
   else if (v.title.includes('Sterling')) rate = R.s925;
   else if (p.mf.silver === 'true') rate = R.silver;
   if (!(rate > 0) || !(w > 0)) return { skip: `no ${!(w > 0) ? 'weight' : 'rate/purity'}` };
@@ -153,8 +159,9 @@ function priceFor(p, v, R) {
   const mkPct = (p.mf.making_charge !== undefined && p.mf.making_charge !== '' ? Number(p.mf.making_charge) : dm) / 100;
   const dsc = Number(p.mf.discount_on_making || 0) / 100;
   const metal = w * rate, making = metal * mkPct;
-  const full = Math.round((metal + making) * GST);
-  const price = Math.round((metal + making * (1 - dsc)) * GST);
+  const extra = ['stone_charge', 'moti_charge', 'rhodium_charge'].reduce((a, k) => a + Math.max(0, Number(p.mf[k] || 0)), 0);
+  const full = Math.round((metal + making + extra) * GST) + hm;
+  const price = Math.round((metal + making * (1 - dsc) + extra) * GST) + hm;
   if (!(price > 0)) return { skip: 'computed price <= 0' };
   return { price, compareAt: dsc > 0 ? full : null };
 }
