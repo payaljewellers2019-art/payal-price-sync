@@ -83,15 +83,18 @@ async function getRates() {
   return { cur, prev };
 }
 
-function rateGuard(cur, prev) {
-  if (!prev || FORCE) return;
-  for (const k of ['g22', 'g18', 'silver', 's925']) {
-    if (!prev[k] || !cur[k]) continue;
-    const pct = Math.abs(cur[k] - prev[k]) / prev[k] * 100;
-    if (pct > MAX_RATE_CHANGE)
-      throw new Error(`RATE GUARD: ${k} changed ${pct.toFixed(1)}% (${prev[k] * 10} -> ${cur[k] * 10} per 10 g). ` +
-        `Possible typo. Nothing was updated. Re-run with --force if the rate is correct.`);
+// Typo guard: a rate (per 10 g) outside these ranges is a typo (missing / extra zero).
+// It does NOT compare with the previous entry, so a real big market move is never blocked.
+const RANGE = { g22: [30000, 600000], g18: [20000, 500000], silver: [300, 30000], s925: [300, 30000] };
+function rateGuard(cur) {
+  if (FORCE) return;
+  for (const [k, [lo, hi]] of Object.entries(RANGE)) {
+    const v = cur[k] * 10;
+    if (v && (v < lo || v > hi))
+      throw new Error(`RATE GUARD: ${k} = ${v} per 10 g is outside ${lo}-${hi}. Looks like a typo. Nothing was updated. Fix the rate (or re-run with --force).`);
   }
+  if (cur.g18 && cur.g22 && cur.g18 > cur.g22)
+    throw new Error(`RATE GUARD: 18K (${cur.g18 * 10}) is higher than 22K (${cur.g22 * 10}). Looks like the two rates are swapped. Nothing was updated.`);
 }
 
 // ---------- bulk helpers ----------
@@ -149,9 +152,11 @@ function priceFor(p, v, R) {
   const net = Number(v.metafield?.value || 0);
   const w = net > 0 ? net : gross;
   let rate = 0, dm = DEFAULT_MK_SILVER, hm = 0;
-  if (v.title.includes('18K')) { rate = R.g18; dm = DEFAULT_MK_GOLD; hm = HALLMARK; }
-  else if (v.title.includes('22K')) { rate = R.g22; dm = DEFAULT_MK_GOLD; hm = HALLMARK; }
-  else if (v.title.includes('Sterling')) rate = R.s925;
+  // purity from the variant name, any case / spacing: 22K, 22k, 22 KT, 18k, Sterling, 92.5
+  const t = v.title;
+  if (/\b18\s*k/i.test(t)) { rate = R.g18; dm = DEFAULT_MK_GOLD; hm = HALLMARK; }
+  else if (/\b22\s*k/i.test(t)) { rate = R.g22; dm = DEFAULT_MK_GOLD; hm = HALLMARK; }
+  else if (/sterling|92\.?5/i.test(t)) rate = R.s925;
   else if (p.mf.silver === 'true') rate = R.silver;
   if (!(rate > 0) || !(w > 0)) return { skip: `no ${!(w > 0) ? 'weight' : 'rate/purity'}` };
   // Safety: a jewellery piece over 2 kg is a typo (e.g. 8215 kg instead of 8.215 g). Do not price it.
@@ -234,7 +239,7 @@ async function main() {
 
   if (DRY) { log('Dry run: nothing changed. Details in last-run.txt'); return; }
   if (!diffs.length) { log('All prices already match today\'s rate. Nothing to update.'); return; }
-  try { rateGuard(cur, prev); } catch (e) { console.error(e.message); process.exitCode = 3; return; }
+  try { rateGuard(cur); } catch (e) { console.error(e.message); process.exitCode = 3; return; }
   // send only products that have at least one changed variant
   const todo = lines.filter(l => changedIds.has(l.productId));
   log(`Updating ${todo.length} products...`);
