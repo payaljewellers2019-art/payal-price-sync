@@ -164,7 +164,7 @@ function priceFor(p, v, R) {
   const mkPct = (p.mf.making_charge !== undefined && p.mf.making_charge !== '' ? Number(p.mf.making_charge) : dm) / 100;
   const dsc = Number(p.mf.discount_on_making || 0) / 100;
   const metal = w * rate, making = metal * mkPct;
-  const extra = ['stone_charge', 'moti_charge', 'rhodium_charge'].reduce((a, k) => a + Math.max(0, Number(p.mf[k] || 0)), 0);
+  const extra = ['stone_charge', 'moti_charge', 'rhodium_charge', 'dial_charge'].reduce((a, k) => a + Math.max(0, Number(p.mf[k] || 0)), 0);
   const full = Math.round((metal + making + extra) * GST) + hm;
   const price = Math.round((metal + making * (1 - dsc) + extra) * GST) + hm;
   if (!(price > 0)) return { skip: 'computed price <= 0' };
